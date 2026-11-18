@@ -4,7 +4,7 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import { db, type PhotoRecord, type SessionRecord, type TemplateRecord } from '@/lib/db';
 import { parseFilename, getImageDimensions } from '@/lib/filename-parser';
-import { rotateImage } from '@/lib/image-utils';
+import { rotateImage, compressForReport, formatMB } from '@/lib/image-utils';
 import { exportToDocx, type ReportBranding, type ReportFields } from '@/lib/export-docx';
 import { fillDocxAndSave } from '@/lib/fill-docx';
 import { getSavedDir } from '@/lib/save-file';
@@ -117,14 +117,20 @@ export function SessionEditor({ sessionId }: SessionEditorProps) {
       parsed.sort((a, b) => (a?.order ?? 0) - (b?.order ?? 0));
 
       const newPhotos: PhotoRecord[] = [];
+      // unnumbered photos go after the highest number (in the session or in this batch)
+      const topNo = Math.max(currentMax, ...parsed.map((p) => p?.order ?? 0));
+      let extra = 0, resized = 0, before = 0, after = 0;
       for (let i = 0; i < parsed.length; i++) {
         const item = parsed[i];
         if (!item) continue;
-        const blob = item.file as Blob;
-        const dims = await getImageDimensions(blob);
+        let blob = item.file as Blob;
+        // photos bigger than the report needs are scaled down automatically (see compressForReport)
+        const small = await compressForReport(blob);
+        if (small?.changed) { resized++; before += blob.size; after += small.blob.size; blob = small.blob; }
+        const dims = small ? { width: small.width, height: small.height } : await getImageDimensions(blob);
         const record: PhotoRecord = {
           sessionId,
-          order: (item.order > 0 ? item.order : currentMax + i + 1),
+          order: (item.order > 0 ? item.order : topNo + ++extra),
           fileName: item.original,
           description: item.description,
           blob,
@@ -141,7 +147,7 @@ export function SessionEditor({ sessionId }: SessionEditorProps) {
 
       await db.sessions.update(sessionId, { updatedAt: Date.now() });
       await loadData();
-      toast.success(`Imported ${newPhotos.length} photo(s)`);
+      toast.success(`Imported ${newPhotos.length} photo(s)` + (resized ? ` · ${resized} resized for the report (${formatMB(before)} → ${formatMB(after)})` : ''));
     } catch (err: any) {
       toast.error('Failed to import photos');
     } finally {

@@ -1,5 +1,5 @@
 // Service Worker — network-first for navigations/API, cache-first for static assets
-const CACHE_NAME = 'inspector-pwa-v3';
+const CACHE_NAME = 'inspector-pwa-v4';
 
 const BASE_PATH = '/photouploader';
 

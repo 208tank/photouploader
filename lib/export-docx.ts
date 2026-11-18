@@ -22,6 +22,7 @@ import {
   Tab,
 } from 'docx';
 import { saveReportBlob } from './save-file';
+import { compressForReport } from './image-utils';
 import type { PhotoRecord } from './db';
 
 export interface ReportBranding {
@@ -282,8 +283,9 @@ export async function exportToDocx(options: ExportOptions): Promise<'folder' | '
   // Load all photo buffers.
   const items: PhotoWithBuffer[] = [];
   for (const photo of sortedPhotos) {
-    const blob = photo?.annotatedBlob ?? photo?.blob;
-    if (!blob) continue;
+    const raw = photo?.annotatedBlob ?? photo?.blob;
+    if (!raw) continue;
+    const blob = (await compressForReport(raw))?.blob ?? raw; // photos imported before automatic resizing, annotated copies
     const buffer = await blob.arrayBuffer();
     items.push({ photo, buffer, type: detectType(blob) });
   }

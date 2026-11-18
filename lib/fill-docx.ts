@@ -1,6 +1,7 @@
 import JSZip from 'jszip';
 import type { PhotoRecord } from './db';
 import { saveReportBlob } from './save-file';
+import { compressForReport } from './image-utils';
 
 export interface FillFields {
   clientName: string;
@@ -184,8 +185,9 @@ export async function fillDocx(baseBlob: Blob, opts: FillOptions): Promise<Blob>
     const perPage = pageSizeAt(sorted, i, opts.layoutMode);
     for (let j = 0; j < perPage && i < sorted.length; j++, i++) {
       const photo = sorted[i]!;
-      const blob = photo?.annotatedBlob ?? photo?.blob;
-      if (!blob) { continue; }
+      const raw = photo?.annotatedBlob ?? photo?.blob;
+      if (!raw) { continue; }
+      const blob = (await compressForReport(raw))?.blob ?? raw; // photos imported before automatic resizing, annotated copies
       const ext = extFor(blob);
       const fileName = `photo${mediaIdx + 1}.${ext}`;
       const buf = await blob.arrayBuffer();
