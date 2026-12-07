@@ -1,7 +1,7 @@
 import JSZip from 'jszip';
 import type { PhotoRecord } from './db';
 import { saveReportBlob } from './save-file';
-import { compressForReport } from './image-utils';
+import { compressForReport, type CompressionLevel } from './image-utils';
 
 export interface FillFields {
   clientName: string;
@@ -19,6 +19,8 @@ export interface FillOptions {
   includeToc?: boolean;
   // Optional folder (File System Access API) to save the report into; falls back to download.
   saveDir?: any;
+  // Picture compression for the photos in the report (see COMPRESSION_PRESETS).
+  compression?: CompressionLevel;
 }
 
 const EMU_PER_INCH = 914400;
@@ -187,7 +189,7 @@ export async function fillDocx(baseBlob: Blob, opts: FillOptions): Promise<Blob>
       const photo = sorted[i]!;
       const raw = photo?.annotatedBlob ?? photo?.blob;
       if (!raw) { continue; }
-      const blob = (await compressForReport(raw))?.blob ?? raw; // photos imported before automatic resizing, annotated copies
+      const blob = (await compressForReport(raw, opts.compression))?.blob ?? raw; // photos imported before automatic resizing, annotated copies
       const ext = extFor(blob);
       const fileName = `photo${mediaIdx + 1}.${ext}`;
       const buf = await blob.arrayBuffer();

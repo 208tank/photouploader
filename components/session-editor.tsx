@@ -4,7 +4,7 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import { db, type PhotoRecord, type SessionRecord, type TemplateRecord } from '@/lib/db';
 import { parseFilename, getImageDimensions } from '@/lib/filename-parser';
-import { rotateImage, compressForReport, formatMB } from '@/lib/image-utils';
+import { rotateImage, compressForReport, formatMB, DEFAULT_COMPRESSION, type CompressionLevel } from '@/lib/image-utils';
 import { exportToDocx, type ReportBranding, type ReportFields } from '@/lib/export-docx';
 import { fillDocxAndSave } from '@/lib/fill-docx';
 import { getSavedDir } from '@/lib/save-file';
@@ -14,6 +14,7 @@ import { Input } from '@/components/ui/input';
 import { Card } from '@/components/ui/card';
 import { PhotoGrid } from '@/components/photo-grid';
 import { PreviewPanel } from '@/components/preview-panel';
+import { CompressionModal } from '@/components/compression-modal';
 import { toast } from 'sonner';
 import {
   ArrowLeft, Upload, Download, Eye, LayoutGrid,
@@ -35,6 +36,8 @@ export function SessionEditor({ sessionId }: SessionEditorProps) {
   const [showPreview, setShowPreview] = useState(false);
   const [layoutMode, setLayoutMode] = useState<'three' | 'two' | 'optimize'>('three');
   const [includeToc, setIncludeToc] = useState(false);
+  const [compression, setCompression] = useState<CompressionLevel>(DEFAULT_COMPRESSION);
+  const [showCompression, setShowCompression] = useState(false);
   const [templates, setTemplates] = useState<TemplateRecord[]>([]);
   const [activeTemplate, setActiveTemplate] = useState<TemplateRecord | null>(null);
   const [logoUrl, setLogoUrl] = useState<string | null>(null);
@@ -50,6 +53,7 @@ export function SessionEditor({ sessionId }: SessionEditorProps) {
       setSession(s);
       setLayoutMode(s?.layoutMode ?? 'three');
       setIncludeToc(s?.includeToc ?? false);
+      setCompression(s?.compression ?? DEFAULT_COMPRESSION);
       setFields({
         clientName: s?.clientName ?? '',
         inspectionTitle: s?.inspectionTitle ?? '',
@@ -240,7 +244,20 @@ export function SessionEditor({ sessionId }: SessionEditorProps) {
     };
   };
 
-  const handleExport = async () => {
+  // Export opens the "Compress pictures" choice first; the report is built from there.
+  const handleExport = () => {
+    if ((photos?.length ?? 0) === 0) { toast.error('No photos to export'); return; }
+    setShowCompression(true);
+  };
+
+  const changeCompression = async (level: CompressionLevel) => {
+    setCompression(level);
+    try {
+      await db.sessions.update(sessionId, { compression: level, updatedAt: Date.now() });
+    } catch { /* ignore */ }
+  };
+
+  const runExport = async (level: CompressionLevel) => {
     if ((photos?.length ?? 0) === 0) { toast.error('No photos to export'); return; }
     setExporting(true);
     try {
@@ -256,6 +273,7 @@ export function SessionEditor({ sessionId }: SessionEditorProps) {
           footerTagline: activeTemplate.footerTagline,
           includeToc,
           saveDir,
+          compression: level,
         });
       } else {
         // Fallback: code-generated report from logo-only custom templates.
@@ -268,8 +286,10 @@ export function SessionEditor({ sessionId }: SessionEditorProps) {
           fields,
           includeToc,
           saveDir,
+          compression: level,
         });
       }
+      setShowCompression(false);
       toast.success(method === 'folder' ? 'Report saved to your chosen folder' : 'Word document downloaded!');
     } catch (err: any) {
       console.error(err);
@@ -315,8 +335,21 @@ export function SessionEditor({ sessionId }: SessionEditorProps) {
     );
   }
 
+  const compressionModal = showCompression && (
+    <CompressionModal
+      photos={photos}
+      value={compression}
+      baseBytes={activeTemplate?.baseDocx?.size ?? activeTemplate?.logoBlob?.size ?? 0}
+      exporting={exporting}
+      onChange={changeCompression}
+      onExport={runExport}
+      onClose={() => setShowCompression(false)}
+    />
+  );
+
   if (showPreview) {
     return (
+      <>
       <PreviewPanel
         photos={photos}
         layoutMode={layoutMode}
@@ -333,11 +366,14 @@ export function SessionEditor({ sessionId }: SessionEditorProps) {
         fields={fields}
         includeToc={includeToc}
       />
+      {compressionModal}
+      </>
     );
   }
 
   return (
     <div className="min-h-screen bg-background">
+      {compressionModal}
       {/* Header */}
       <header className="sticky top-0 z-50 bg-primary text-primary-foreground shadow-md">
         <div className="max-w-6xl mx-auto px-4 py-3 flex items-center justify-between">

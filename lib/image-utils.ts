@@ -40,19 +40,46 @@ export const REPORT_MAX_PX = 2048;
 const REPORT_QUALITY = 0.85;
 const KEEP_BYTES = 1.2e6;
 
+/** Picture compression choices for the exported report, like Word's "Compress Pictures". */
+export type CompressionLevel = 'high' | 'print' | 'web' | 'email';
+
+export interface CompressionPreset {
+  id: CompressionLevel;
+  label: string;
+  description: string;
+  maxPx: number;
+  quality: number;
+  /** Photos at or under this size and maxPx are kept untouched. */
+  keepBytes: number;
+}
+
+export const COMPRESSION_PRESETS: CompressionPreset[] = [
+  { id: 'high', label: 'High quality', description: 'Full detail, up to 2048 px. Best for zooming in on defects.', maxPx: REPORT_MAX_PX, quality: REPORT_QUALITY, keepBytes: KEEP_BYTES },
+  { id: 'print', label: 'Print', description: 'Up to 1600 px. Looks sharp on a printed page.', maxPx: 1600, quality: 0.8, keepBytes: 600e3 },
+  { id: 'web', label: 'Screen', description: 'Up to 1024 px. Good for reading on screen.', maxPx: 1024, quality: 0.75, keepBytes: 250e3 },
+  { id: 'email', label: 'Email', description: 'Up to 640 px. Smallest file, easy to email.', maxPx: 640, quality: 0.7, keepBytes: 100e3 },
+];
+
+export const DEFAULT_COMPRESSION: CompressionLevel = 'high';
+
+export const getPreset = (level?: CompressionLevel | null): CompressionPreset =>
+  COMPRESSION_PRESETS.find((p) => p.id === level) ?? COMPRESSION_PRESETS[0]!;
+
 /**
- * Size a photo for the report (automatic): one already small enough (longest side <= 2048 px and <= 1.2 MB, JPEG or
- * PNG) is kept as it is; a bigger one is scaled to 2048 px on its longest side and saved as JPEG at 85 %. Graphics
- * with transparency stay PNG. Camera rotation (EXIF) is applied. Returns null when the browser can't read the image,
- * so the caller keeps the original.
+ * Size a photo for the report. With the default ('high') level: one already small enough (longest side <= 2048 px
+ * and <= 1.2 MB, JPEG or PNG) is kept as it is; a bigger one is scaled to 2048 px on its longest side and saved as
+ * JPEG at 85 %. Other levels use a smaller size and quality (see COMPRESSION_PRESETS). Graphics with transparency
+ * stay PNG. Camera rotation (EXIF) is applied. Returns null when the browser can't read the image, so the caller
+ * keeps the original.
  */
-export async function compressForReport(blob: Blob): Promise<{ blob: Blob; width: number; height: number; changed: boolean } | null> {
+export async function compressForReport(blob: Blob, level: CompressionLevel = DEFAULT_COMPRESSION): Promise<{ blob: Blob; width: number; height: number; changed: boolean } | null> {
   if (!blob || !/^image\//i.test(blob.type || '')) return null;
+  const { maxPx, quality, keepBytes } = getPreset(level);
   let bmp: ImageBitmap;
   try { bmp = await createImageBitmap(blob, { imageOrientation: 'from-image' }); } catch { return null; }
   const w = bmp.width, h = bmp.height, L = Math.max(w, h), jpg = /jpe?g/i.test(blob.type), png = /png/i.test(blob.type);
-  if (L <= REPORT_MAX_PX && blob.size <= KEEP_BYTES && (jpg || png)) { bmp.close(); return { blob, width: w, height: h, changed: false }; }
-  const k = Math.min(1, REPORT_MAX_PX / L), cw = Math.max(1, Math.round(w * k)), ch = Math.max(1, Math.round(h * k));
+  if (L <= maxPx && blob.size <= keepBytes && (jpg || png)) { bmp.close(); return { blob, width: w, height: h, changed: false }; }
+  const k = Math.min(1, maxPx / L), cw = Math.max(1, Math.round(w * k)), ch = Math.max(1, Math.round(h * k));
   let type = 'image/jpeg';
   if (!jpg) {
     try {
@@ -67,9 +94,38 @@ export async function compressForReport(blob: Blob): Promise<{ blob: Blob; width
   if (!g) { bmp.close(); return null; }
   if (type === 'image/jpeg') { g.fillStyle = '#fff'; g.fillRect(0, 0, cw, ch); }
   g.imageSmoothingQuality = 'high'; g.drawImage(bmp, 0, 0, cw, ch); bmp.close();
-  const out = await new Promise<Blob | null>((r) => c.toBlob(r, type, REPORT_QUALITY));
-  if (!out || (out.size >= blob.size && L <= REPORT_MAX_PX)) return { blob, width: w, height: h, changed: false };
+  const out = await new Promise<Blob | null>((r) => c.toBlob(r, type, quality));
+  if (!out || (out.size >= blob.size && L <= maxPx)) return { blob, width: w, height: h, changed: false };
   return { blob: out, width: cw, height: ch, changed: true };
 }
 
 export const formatMB = (n: number): string => (n / 1048576).toFixed(n < 1048576 ? 2 : 1) + ' MB';
+
+/**
+ * Estimate the photo bytes in the report at every compression level. Compresses a sample of up to `sampleSize`
+ * photos (spread across the session) and scales by the photo count, so the dialog stays quick on big sessions.
+ * Calls onProgress with partial results as each level finishes.
+ */
+export async function estimateCompressedSizes(
+  blobs: Blob[],
+  onProgress?: (sizes: Partial<Record<CompressionLevel, number>>, exact: boolean) => void,
+  sampleSize = 12,
+): Promise<{ sizes: Record<CompressionLevel, number>; exact: boolean }> {
+  const n = blobs.length;
+  const step = n > sampleSize ? n / sampleSize : 1;
+  const sample: Blob[] = [];
+  for (let i = 0; i < n && sample.length < sampleSize; i++) {
+    const b = blobs[Math.floor(i * step)];
+    if (b) sample.push(b);
+  }
+  const exact = sample.length === n;
+  const scale = sample.length ? n / sample.length : 0;
+  const sizes: Partial<Record<CompressionLevel, number>> = {};
+  for (const preset of COMPRESSION_PRESETS) {
+    let total = 0;
+    for (const b of sample) total += (await compressForReport(b, preset.id))?.blob.size ?? b.size;
+    sizes[preset.id] = Math.round(total * scale);
+    onProgress?.({ ...sizes }, exact);
+  }
+  return { sizes: sizes as Record<CompressionLevel, number>, exact };
+}
