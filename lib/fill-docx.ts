@@ -103,8 +103,10 @@ function imageExtent(photo: PhotoRecord, perPage: 2 | 3): { cx: number; cy: numb
 // --- 2-column grid layouts (4 or 6 per page, caption under each image) ---
 // Content area of the template page is 10080 twips wide (7") and about 12528 twips tall.
 const GRID_COL_TW = 5040;
-const GRID_ROW_TW = { grid4: 5800, grid6: 3800 } as const; // exact row heights: 2 or 3 rows fit one page with room for the header
-const GRID_IMG_IN = { grid4: { w: 3.25, h: 3.1 }, grid6: { w: 3.25, h: 1.85 } } as const; // leaves space for a 2-3 line caption
+// Exact row heights match the template's proven 2/page (5600) and 3/page (3744) rows, so 2 or 3 grid rows
+// always fit one page under the letterhead.
+const GRID_ROW_TW = { grid4: 5600, grid6: 3744 } as const;
+const GRID_IMG_IN = { grid4: { w: 3.25, h: 3.0 }, grid6: { w: 3.25, h: 1.75 } } as const; // leaves space for a 2-3 line caption
 
 const CELL_PR =
   `<w:tcPr><w:tcW w:w="${GRID_COL_TW}" w:type="dxa"/><w:tcMar><w:top w:w="0" w:type="dxa"/><w:left w:w="108" w:type="dxa"/>` +
