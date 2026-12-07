@@ -26,6 +26,8 @@ export interface SessionRecord {
   templateId?: number;
   // When true, export prepends a native Word table of contents (updatable field).
   includeToc?: boolean;
+  // Picture compression chosen for this report's export (Word-style "Compress Pictures").
+  compression?: 'high' | 'print' | 'web' | 'email';
   createdAt: number;
   updatedAt: number;
 }

@@ -22,7 +22,7 @@ import {
   Tab,
 } from 'docx';
 import { saveReportBlob } from './save-file';
-import { compressForReport } from './image-utils';
+import { compressForReport, type CompressionLevel } from './image-utils';
 import type { PhotoRecord } from './db';
 
 export interface ReportBranding {
@@ -48,6 +48,8 @@ interface ExportOptions {
   includeToc?: boolean;
   // Optional folder (File System Access API) to save the report into; falls back to download.
   saveDir?: any;
+  // Picture compression for the photos in the report (see COMPRESSION_PRESETS).
+  compression?: CompressionLevel;
 }
 
 const GREY = '595959';
@@ -277,7 +279,7 @@ function buildPhotoRow(item: PhotoWithBuffer, index: number, perPage: 2 | 3, inc
 }
 
 export async function exportToDocx(options: ExportOptions): Promise<'folder' | 'download'> {
-  const { sessionName, photos, layoutMode, branding, fields, includeToc = false, saveDir } = options;
+  const { sessionName, photos, layoutMode, branding, fields, includeToc = false, saveDir, compression } = options;
   const sortedPhotos = [...(photos ?? [])].sort((a, b) => (a?.order ?? 0) - (b?.order ?? 0));
 
   // Load all photo buffers.
@@ -285,7 +287,7 @@ export async function exportToDocx(options: ExportOptions): Promise<'folder' | '
   for (const photo of sortedPhotos) {
     const raw = photo?.annotatedBlob ?? photo?.blob;
     if (!raw) continue;
-    const blob = (await compressForReport(raw))?.blob ?? raw; // photos imported before automatic resizing, annotated copies
+    const blob = (await compressForReport(raw, compression))?.blob ?? raw; // photos imported before automatic resizing, annotated copies
     const buffer = await blob.arrayBuffer();
     items.push({ photo, buffer, type: detectType(blob) });
   }
