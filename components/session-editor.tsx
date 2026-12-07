@@ -18,8 +18,9 @@ import { CompressionModal } from '@/components/compression-modal';
 import { toast } from 'sonner';
 import {
   ArrowLeft, Upload, Download, Eye, LayoutGrid,
-  Camera, Save, Loader2, FileText
+  Camera, Save, Loader2, FileText, HelpCircle
 } from 'lucide-react';
+import Link from 'next/link';
 
 interface SessionEditorProps {
   sessionId: number;
@@ -394,6 +395,14 @@ export function SessionEditor({ sessionId }: SessionEditorProps) {
             </div>
           </div>
           <div className="flex items-center gap-2">
+            <Button
+              asChild
+              variant="ghost"
+              size="icon-sm"
+              className="text-primary-foreground hover:bg-white/15"
+            >
+              <Link href="/help/" aria-label="Help" title="Help"><HelpCircle className="w-4 h-4" /></Link>
+            </Button>
             <Button
               variant="ghost"
               size="sm"
