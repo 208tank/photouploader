@@ -2,7 +2,7 @@ import Link from 'next/link';
 import type { ReactNode } from 'react';
 import {
   ArrowLeft, HelpCircle, BookOpen, LayoutTemplate, Download, Camera, FolderOpen, ImageIcon,
-  RotateCw, Pencil, Replace, Trash2, GripVertical, Eye, Settings, Share, PlusSquare, MoreVertical,
+  RotateCw, Pencil, Replace, Trash2, GripVertical, Crop, Eye, Settings, Share, PlusSquare, MoreVertical,
   MonitorDown, Smartphone, Monitor, AlertTriangle, Lightbulb, Lock,
 } from 'lucide-react';
 import { InstallButton } from '@/components/install-button';
@@ -162,6 +162,7 @@ export default function HelpPage() {
                   <li><strong>Caption:</strong> type in the box under the photo.</li>
                   <li className="flex gap-2"><GripVertical className="w-4 h-4 shrink-0 mt-0.5" /><span><strong>Reorder:</strong> drag a photo to a new spot. Numbers update automatically.</span></li>
                   <li className="flex gap-2"><RotateCw className="w-4 h-4 shrink-0 mt-0.5" /><span><strong>Rotate</strong> left or right.</span></li>
+                  <li className="flex gap-2"><Crop className="w-4 h-4 shrink-0 mt-0.5" /><span><strong>Crop:</strong> trim the edges (see below).</span></li>
                   <li className="flex gap-2"><Pencil className="w-4 h-4 shrink-0 mt-0.5" /><span><strong>Annotate:</strong> draw arrows, circles and boxes (see below).</span></li>
                   <li className="flex gap-2"><Replace className="w-4 h-4 shrink-0 mt-0.5" /><span><strong>Replace</strong> the photo but keep its caption and position.</span></li>
                   <li className="flex gap-2"><Trash2 className="w-4 h-4 shrink-0 mt-0.5 text-destructive" /><span><strong>Delete</strong> the photo.</span></li>
@@ -169,7 +170,20 @@ export default function HelpPage() {
               </div>
             </Step>
 
-            <Step n={5} title="Mark up a photo">
+            <Step n={5} title="Crop a photo">
+              <p>
+                Click the crop button to open the crop tool. Drag the corners or edges of the box, or drag inside it to move it.
+                Pick a shape to lock the box: <K>Free</K>, <K>Original</K>, <K>4:3</K>, <K>3:4</K>, <K>Square</K> or <K>16:9</K>.
+                Click <K>Apply crop</K> to save. Any markup on the photo is cropped with it.
+              </p>
+              <p>
+                Changed your mind? Open the crop tool again and click <K>Restore original</K> to undo every crop on that photo.
+                Markup added after cropping is removed when you restore.
+              </p>
+              <Shot src="crop.webp" alt="Cropping a photo to a square" />
+            </Step>
+
+            <Step n={6} title="Mark up a photo">
               <p>
                 Click the pencil to open the markup tool. Pick arrow, circle or rectangle, a colour and a line width, then drag on the photo.
                 Use undo to remove the last mark. Click <K>Save</K> when done. The marked-up copy is what goes in the report.
@@ -177,15 +191,19 @@ export default function HelpPage() {
               <Shot src="annotate.webp" alt="Marking up a photo with an arrow and a circle" />
             </Step>
 
-            <Step n={6} title="Choose the layout and preview">
-              <p>
-                Pick <K>3/page</K>, <K>2/page</K> or <K>Optimize</K> (3 per page when all three are landscape, otherwise 2, so tall photos get more room).
-                Click <K><Eye className="w-3 h-3" /> Preview</K> to page through the report as it will print.
-              </p>
+            <Step n={7} title="Choose the layout and preview">
+              <p>Pick how photos sit on each page:</p>
+              <ul className="list-disc pl-5 space-y-1">
+                <li><K>3/page</K> or <K>2/page</K>: one photo per row, with the image number and description beside it.</li>
+                <li><K>4/page</K> or <K>6/page</K>: two columns, with the image number and description under each photo.</li>
+                <li><K>Optimize</K>: 3 per page when all three are landscape, otherwise 2, so tall photos get more room.</li>
+              </ul>
+              <p>Click <K><Eye className="w-3 h-3" /> Preview</K> to page through the report as it will print. You can switch layouts there too.</p>
+              <Shot src="grid6.webp" alt="Preview of the 6 per page layout" />
               <Shot src="preview.webp" alt="Report preview on the letterhead" />
             </Step>
 
-            <Step n={7} title="Export to Word, choosing the file size">
+            <Step n={8} title="Export to Word, choosing the file size">
               <p>
                 Click <K><Download className="w-3 h-3" /> Export</K>. The <strong>Compress pictures</strong> window shows the estimated
                 report size for each option. Pick one and click <K>Export report</K>.
@@ -200,7 +218,7 @@ export default function HelpPage() {
               <Shot src="compress.webp" alt="Compress pictures window with file sizes" narrow />
             </Step>
 
-            <Step n={8} title="Choose where reports are saved (optional)">
+            <Step n={9} title="Choose where reports are saved (optional)">
               <p>
                 Reports go to your browser&apos;s Downloads folder. In Chrome or Edge on a computer, open{' '}
                 <K><Settings className="w-3 h-3" /> Settings</K> on the home screen and click <K><FolderOpen className="w-3 h-3" /> Choose folder…</K>{' '}

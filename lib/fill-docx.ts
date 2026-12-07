@@ -2,6 +2,7 @@ import JSZip from 'jszip';
 import type { PhotoRecord } from './db';
 import { saveReportBlob } from './save-file';
 import { compressForReport, type CompressionLevel } from './image-utils';
+import { perPageAt, isGridLayout, fitInches, type LayoutMode } from './layout';
 
 export interface FillFields {
   clientName: string;
@@ -13,7 +14,7 @@ export interface FillFields {
 export interface FillOptions {
   sessionName: string;
   photos: PhotoRecord[];
-  layoutMode: 'three' | 'two' | 'optimize';
+  layoutMode: LayoutMode;
   fields: FillFields;
   footerTagline?: string;
   includeToc?: boolean;
@@ -76,25 +77,6 @@ function replaceText(xml: string, orig: string, next: string | undefined): strin
   return xml.replace(re, '$1' + xmlEscape(trimmed) + '$2');
 }
 
-function isLandscape(photo: PhotoRecord): boolean {
-  const w = photo?.width ?? 0;
-  const h = photo?.height ?? 0;
-  if (w > 0 && h > 0) return w > h; // square counts as portrait → favours 2/page
-  return true; // unknown dimensions: assume landscape
-}
-
-// Decide how many photos share the page that starts at index `i`.
-// optimize: 3 only when the next three are ALL landscape; otherwise 2 (at least one portrait).
-function pageSizeAt(sorted: PhotoRecord[], i: number, mode: string): 2 | 3 {
-  if (mode === 'two') return 2;
-  if (mode === 'three') return 3;
-  const remaining = sorted.length - i;
-  if (remaining >= 3 && isLandscape(sorted[i]!) && isLandscape(sorted[i + 1]!) && isLandscape(sorted[i + 2]!)) {
-    return 3;
-  }
-  return 2;
-}
-
 function extFor(blob: Blob): 'png' | 'jpeg' {
   const t = (blob?.type ?? '').toLowerCase();
   return t.includes('png') ? 'png' : 'jpeg';
@@ -116,6 +98,49 @@ function imageExtent(photo: PhotoRecord, perPage: 2 | 3): { cx: number; cy: numb
     wIn = hIn * ratio;
   }
   return { cx: Math.round(wIn * EMU_PER_INCH), cy: Math.round(hIn * EMU_PER_INCH) };
+}
+
+// --- 2-column grid layouts (4 or 6 per page, caption under each image) ---
+// Content area of the template page is 10080 twips wide (7") and about 12528 twips tall.
+const GRID_COL_TW = 5040;
+// Exact row heights match the template's proven 2/page (5600) and 3/page (3744) rows, so 2 or 3 grid rows
+// always fit one page under the letterhead.
+const GRID_ROW_TW = { grid4: 5600, grid6: 3744 } as const;
+const GRID_IMG_IN = { grid4: { w: 3.25, h: 3.0 }, grid6: { w: 3.25, h: 1.75 } } as const; // leaves space for a 2-3 line caption
+
+const CELL_PR =
+  `<w:tcPr><w:tcW w:w="${GRID_COL_TW}" w:type="dxa"/><w:tcMar><w:top w:w="0" w:type="dxa"/><w:left w:w="108" w:type="dxa"/>` +
+  '<w:bottom w:w="0" w:type="dxa"/><w:right w:w="108" w:type="dxa"/></w:tcMar><w:vAlign w:val="center"/></w:tcPr>';
+
+// One grid cell: the image (with the template's picture frame), then "Image n" and the description, centred.
+function buildGridCell(
+  drawingTemplate: string,
+  opts: { imageNo: number; description: string; embedId: string; cx: number; cy: number; docPrId: number }
+): string {
+  let drawing = drawingTemplate
+    .replace(/r:embed="[^"]*"/, `r:embed="${opts.embedId}"`)
+    .replace(/<wp:extent cx="\d+" cy="\d+"\/>/, `<wp:extent cx="${opts.cx}" cy="${opts.cy}"/>`)
+    .replace(/<a:ext cx="\d+" cy="\d+"\/>/, `<a:ext cx="${opts.cx}" cy="${opts.cy}"/>`)
+    .replace(/<wp:docPr id="\d+" name="[^"]*"\/>/, `<wp:docPr id="${opts.docPrId}" name="Picture ${opts.imageNo}"/>`);
+  const centred = '<w:pPr><w:pStyle w:val="NoSpacing"/><w:jc w:val="center"/></w:pPr>';
+  return (
+    '<w:tc>' + CELL_PR +
+    `<w:p><w:pPr><w:pStyle w:val="NoSpacing"/><w:spacing w:after="80"/><w:jc w:val="center"/></w:pPr><w:r><w:rPr><w:noProof/></w:rPr>${drawing}</w:r></w:p>` +
+    `<w:p>${centred.replace('</w:pPr>', '<w:rPr><w:b/><w:bCs/></w:rPr></w:pPr>')}<w:r><w:rPr><w:b/><w:bCs/></w:rPr><w:t>Image ${opts.imageNo}</w:t></w:r></w:p>` +
+    `<w:p>${centred}<w:r><w:t xml:space="preserve">${xmlEscape(opts.description)}</w:t></w:r></w:p>` +
+    '</w:tc>'
+  );
+}
+
+const EMPTY_GRID_CELL = '<w:tc>' + CELL_PR + '<w:p><w:pPr><w:pStyle w:val="NoSpacing"/></w:pPr></w:p></w:tc>';
+
+function buildGridRow(cells: string[], heightTw: number): string {
+  return (
+    '<w:tr><w:tblPrEx><w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/></w:tblCellMar></w:tblPrEx>' +
+    `<w:trPr><w:cantSplit/><w:trHeight w:hRule="exact" w:val="${heightTw}"/></w:trPr>` +
+    (cells[0] ?? EMPTY_GRID_CELL) + (cells[1] ?? EMPTY_GRID_CELL) +
+    '</w:tr>'
+  );
 }
 
 // Build the raw XML for one photo row from the extracted row template.
@@ -183,8 +208,13 @@ export async function fillDocx(baseBlob: Blob, opts: FillOptions): Promise<Blob>
   // The table of contents occupies page 1, so the first photo page is page 2.
   let pageNo = 2;
 
+  const grid = isGridLayout(opts.layoutMode) ? opts.layoutMode : null;
+  const drawingTemplate = firstRow.match(/<w:drawing>[\s\S]*?<\/w:drawing>/)?.[0] ?? '';
+  if (grid && !drawingTemplate) throw new Error('Template photo not found in the photo table');
+
   while (i < sorted.length) {
-    const perPage = pageSizeAt(sorted, i, opts.layoutMode);
+    const perPage = perPageAt(sorted, i, opts.layoutMode);
+    const pageCells: string[] = [];
     for (let j = 0; j < perPage && i < sorted.length; j++, i++) {
       const photo = sorted[i]!;
       const raw = photo?.annotatedBlob ?? photo?.blob;
@@ -198,7 +228,6 @@ export async function fillDocx(baseBlob: Blob, opts: FillOptions): Promise<Blob>
       relAdditions.push(
         `<Relationship Id="${embedId}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/${fileName}"/>`
       );
-      const { cx, cy } = imageExtent(photo, perPage);
       const descText = photo?.description?.trim();
       const desc = descText || `Image ${imageNo}`;
       if (opts.includeToc) {
@@ -207,27 +236,51 @@ export async function fillDocx(baseBlob: Blob, opts: FillOptions): Promise<Blob>
           page: pageNo,
         });
       }
-      rowsXml.push(
-        buildRow(firstRow, {
-          imageNo,
-          description: desc,
-          embedId,
-          cx,
-          cy,
-          docPrId: docPrId++,
-          perPage,
-        })
-      );
+      if (grid) {
+        const box = fitInches(photo, GRID_IMG_IN[grid].w, GRID_IMG_IN[grid].h);
+        pageCells.push(
+          buildGridCell(drawingTemplate, {
+            imageNo,
+            description: descText || '',
+            embedId,
+            cx: Math.round(box.w * EMU_PER_INCH),
+            cy: Math.round(box.h * EMU_PER_INCH),
+            docPrId: docPrId++,
+          })
+        );
+      } else {
+        const rowPerPage = perPage === 2 ? 2 : 3;
+        const { cx, cy } = imageExtent(photo, rowPerPage);
+        rowsXml.push(
+          buildRow(firstRow, {
+            imageNo,
+            description: desc,
+            embedId,
+            cx,
+            cy,
+            docPrId: docPrId++,
+            perPage: rowPerPage,
+          })
+        );
+      }
       imageNo++;
       mediaIdx++;
+    }
+    if (grid) {
+      for (let k = 0; k < pageCells.length; k += 2) rowsXml.push(buildGridRow(pageCells.slice(k, k + 2), GRID_ROW_TW[grid]));
     }
     pageNo++;
   }
 
+  // The grid uses the template's table settings with two equal columns.
+  const head = grid
+    ? tableHead.replace(/<w:tblGrid>[\s\S]*?<\/w:tblGrid>/, `<w:tblGrid><w:gridCol w:w="${GRID_COL_TW}"/><w:gridCol w:w="${GRID_COL_TW}"/></w:tblGrid>`)
+    : tableHead;
+
   const tableXml =
     rowsXml.length === 0
       ? '<w:p><w:pPr><w:pStyle w:val="NoSpacing"/></w:pPr><w:r><w:t>No photos in this report.</w:t></w:r></w:p>'
-      : tableHead + rowsXml.join('') + '</w:tbl>';
+      : head + rowsXml.join('') + '</w:tbl>';
 
   // Prepend a pre-computed Table of Contents (own page) when requested and there are photos.
   const bodyXml =

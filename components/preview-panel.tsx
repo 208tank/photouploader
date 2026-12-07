@@ -7,6 +7,7 @@ import {
   ArrowLeft, ArrowRight, Download, LayoutGrid, X, ChevronLeft, ChevronRight
 } from 'lucide-react';
 import { motion } from 'framer-motion';
+import { LAYOUT_OPTIONS, perPageAt, isGridLayout, type LayoutMode } from '@/lib/layout';
 
 interface PreviewBranding {
   logoUrl: string | null;
@@ -23,8 +24,8 @@ interface PreviewFields {
 
 interface PreviewPanelProps {
   photos: PhotoRecord[];
-  layoutMode: 'three' | 'two' | 'optimize';
-  onChangeLayout: (mode: 'three' | 'two' | 'optimize') => void;
+  layoutMode: LayoutMode;
+  onChangeLayout: (mode: LayoutMode) => void;
   onClose: () => void;
   onExport: () => void;
   exporting: boolean;
@@ -61,28 +62,9 @@ export function PreviewPanel({
     const sorted = [...(photos ?? [])].sort((a, b) => (a?.order ?? 0) - (b?.order ?? 0));
     const result: PageGroup[] = [];
 
-    const isLandscape = (photo: PhotoRecord): boolean => {
-      const w = photo?.width ?? 0;
-      const h = photo?.height ?? 0;
-      if (w > 0 && h > 0) return w > h;
-      return true; // unknown dimensions: assume landscape
-    };
-
-    // Match the export grouping: optimize fits 3/page only when the next three are ALL
-    // landscape, otherwise 2/page (at least one portrait). three/two are fixed.
-    const pageSizeAt = (i: number): number => {
-      if (layoutMode === 'two') return 2;
-      if (layoutMode === 'three') return 3;
-      const remaining = sorted.length - i;
-      if (remaining >= 3 && isLandscape(sorted[i]) && isLandscape(sorted[i + 1]) && isLandscape(sorted[i + 2])) {
-        return 3;
-      }
-      return 2;
-    };
-
     let i = 0;
     while (i < sorted.length) {
-      const perPage = pageSizeAt(i);
+      const perPage = perPageAt(sorted, i, layoutMode);
       const group = sorted.slice(i, i + perPage);
       result.push({ photos: group, startIndex: i });
       i += group.length;
@@ -135,15 +117,16 @@ export function PreviewPanel({
           </div>
           <div className="flex items-center gap-2">
             <div className="flex items-center gap-1 mr-2">
-              {(['three', 'two', 'optimize'] as const).map((mode) => (
+              {LAYOUT_OPTIONS.map((opt) => (
                 <Button
-                  key={mode}
-                  variant={layoutMode === mode ? 'secondary' : 'ghost'}
+                  key={opt.id}
+                  variant={layoutMode === opt.id ? 'secondary' : 'ghost'}
                   size="xs"
-                  onClick={() => { onChangeLayout(mode); setCurrentPage(0); }}
-                  className={layoutMode === mode ? '' : 'text-primary-foreground hover:bg-white/15'}
+                  onClick={() => { onChangeLayout(opt.id); setCurrentPage(0); }}
+                  className={layoutMode === opt.id ? '' : 'text-primary-foreground hover:bg-white/15'}
+                  title={opt.title}
                 >
-                  {mode === 'three' ? '3/pg' : mode === 'two' ? '2/pg' : 'Auto'}
+                  {opt.short}
                 </Button>
               ))}
             </div>
@@ -210,6 +193,31 @@ export function PreviewPanel({
                 This is an updatable Word table of contents. Open the exported file in Word and choose “Update Field” if the page numbers need refreshing.
               </p>
             </div>
+          ) : isGridLayout(layoutMode) ? (
+          /* Grid: two columns, caption under each image */
+          <div className="grid grid-cols-2 gap-x-4 gap-y-3 flex-1 min-h-0 content-start">
+            {(page?.photos ?? []).map((photo: PhotoRecord, idx: number) => {
+              const id = photo?.id ?? 0;
+              const url = thumbUrls?.[id] ?? '';
+              const imageNo = (page?.startIndex ?? 0) + idx + 1;
+              const maxH = layoutMode === 'grid4' ? 230 : 140;
+              return (
+                <div key={id} className="flex flex-col items-center text-center">
+                  <div className="w-full flex items-center justify-center bg-gray-50 rounded overflow-hidden" style={{ height: maxH }}>
+                    {url ? (
+                      <img src={url} alt={photo?.description ?? 'Photo'} className="max-w-full object-contain" style={{ maxHeight: maxH }} />
+                    ) : (
+                      <div className="text-gray-300 text-sm">No image</div>
+                    )}
+                  </div>
+                  <p className="text-[11px] font-bold text-gray-900 mt-1">Image {imageNo}</p>
+                  {photo?.description?.trim() && (
+                    <p className="text-[11px] text-gray-700 break-words leading-tight">{photo.description}</p>
+                  )}
+                </div>
+              );
+            })}
+          </div>
           ) : (
           /* Photo rows: caption left, image right */
           <div className="flex flex-col gap-4 flex-1 min-h-0">

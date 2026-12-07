@@ -24,6 +24,7 @@ import {
 import { saveReportBlob } from './save-file';
 import { compressForReport, type CompressionLevel } from './image-utils';
 import type { PhotoRecord } from './db';
+import { perPageAt, isGridLayout, fitInches, type LayoutMode } from './layout';
 
 export interface ReportBranding {
   logoBuffer: ArrayBuffer | null;
@@ -42,7 +43,7 @@ export interface ReportFields {
 interface ExportOptions {
   sessionName: string;
   photos: PhotoRecord[];
-  layoutMode: 'three' | 'two' | 'optimize';
+  layoutMode: LayoutMode;
   branding: ReportBranding;
   fields: ReportFields;
   includeToc?: boolean;
@@ -66,24 +67,6 @@ function detectType(blob: Blob): ImgType {
   const t = (blob?.type ?? '').toLowerCase();
   if (t.includes('png')) return 'png';
   return 'jpg';
-}
-
-function isLandscape(photo: PhotoRecord): boolean {
-  const w = photo?.width ?? 0;
-  const h = photo?.height ?? 0;
-  if (w > 0 && h > 0) return w > h; // square counts as portrait → favours 2/page
-  return true; // unknown dimensions: assume landscape
-}
-
-// optimize: 3/page only when the next three are ALL landscape; otherwise 2/page. three/two fixed.
-function pageSizeAt(photos: PhotoRecord[], i: number, mode: string): 2 | 3 {
-  if (mode === 'two') return 2;
-  if (mode === 'three') return 3;
-  const remaining = photos.length - i;
-  if (remaining >= 3 && isLandscape(photos[i]!) && isLandscape(photos[i + 1]!) && isLandscape(photos[i + 2]!)) {
-    return 3;
-  }
-  return 2;
 }
 
 const NO_BORDERS = {
@@ -208,6 +191,50 @@ function buildFooter(branding: ReportBranding, fields: ReportFields): Footer {
   });
 }
 
+// Grid page: two columns, image with "Image n" and the description centred underneath.
+// The page body is 7" wide and about 8.3" tall; images are sized so 2 or 3 rows fit with their captions.
+const GRID_IMG_IN = { grid4: { w: 3.3, h: 3.0 }, grid6: { w: 3.3, h: 1.85 } } as const;
+
+function buildGridPage(items: PhotoWithBuffer[], firstNo: number, mode: 'grid4' | 'grid6', includeToc = false): Table {
+  const box = GRID_IMG_IN[mode];
+  const cellFor = (item: PhotoWithBuffer | undefined, no: number): TableCell => {
+    if (!item) return new TableCell({ borders: NO_BORDERS, children: [new Paragraph({ children: [] })] });
+    const { w, h } = fitInches(item.photo, box.w, box.h);
+    const desc = item.photo?.description?.trim();
+    return new TableCell({
+      verticalAlign: VerticalAlign.CENTER,
+      borders: NO_BORDERS,
+      margins: { top: 60, bottom: 160, left: 80, right: 80 },
+      children: [
+        new Paragraph({
+          alignment: AlignmentType.CENTER,
+          spacing: { after: 60 },
+          children: [new ImageRun({ data: item.buffer, transformation: { width: Math.round(w * 96), height: Math.round(h * 96) }, type: item.type })],
+        }),
+        new Paragraph({
+          alignment: AlignmentType.CENTER,
+          ...(includeToc ? { outlineLevel: 0 } : {}),
+          children: [new TextRun({ text: `Image ${no}`, font: 'Calibri', size: 20, bold: true })],
+        }),
+        ...(desc
+          ? [new Paragraph({ alignment: AlignmentType.CENTER, children: [new TextRun({ text: desc, font: 'Calibri', size: 20 })] })]
+          : []),
+      ],
+    });
+  };
+  const rows: TableRow[] = [];
+  for (let k = 0; k < items.length; k += 2) {
+    rows.push(new TableRow({ cantSplit: true, children: [cellFor(items[k], firstNo + k), cellFor(items[k + 1], firstNo + k + 1)] }));
+  }
+  return new Table({
+    width: { size: 100, type: WidthType.PERCENTAGE },
+    layout: TableLayoutType.FIXED,
+    borders: NO_BORDERS,
+    columnWidths: [convertInchesToTwip(3.5), convertInchesToTwip(3.5)],
+    rows,
+  });
+}
+
 // One photo row: caption cell on the left, image cell on the right.
 function buildPhotoRow(item: PhotoWithBuffer, index: number, perPage: 2 | 3, includeToc = false): Table {
   const { photo, buffer, type } = item;
@@ -301,11 +328,23 @@ export async function exportToDocx(options: ExportOptions): Promise<'folder' | '
   // When a TOC is prepended it takes page 1, so the first photo page is page 2; otherwise page 1.
   let pageNo = includeToc ? 2 : 1;
   while (i < items.length) {
-    const groupPerPage = pageSizeAt(items.map((it) => it.photo), i, layoutMode);
+    const groupPerPage = perPageAt(items.map((it) => it.photo), i, layoutMode);
     if (!firstPage) {
       body.push(new Paragraph({ pageBreakBefore: true, spacing: { after: 0 }, children: [] }));
     }
     firstPage = false;
+    if (isGridLayout(layoutMode)) {
+      const group = items.slice(i, i + groupPerPage);
+      group.forEach((it, k) => {
+        const descText = it.photo?.description?.trim();
+        if (includeToc) tocEntries.push({ label: descText ? `Image ${imageNo + k} – ${descText}` : `Image ${imageNo + k}`, page: pageNo });
+      });
+      body.push(buildGridPage(group, imageNo, layoutMode, includeToc));
+      i += group.length;
+      imageNo += group.length;
+      pageNo++;
+      continue;
+    }
     for (let j = 0; j < groupPerPage && i < items.length; j++, i++) {
       const descText = items[i]!.photo?.description?.trim();
       if (includeToc) {
@@ -314,7 +353,7 @@ export async function exportToDocx(options: ExportOptions): Promise<'folder' | '
           page: pageNo,
         });
       }
-      body.push(buildPhotoRow(items[i]!, imageNo, groupPerPage, includeToc));
+      body.push(buildPhotoRow(items[i]!, imageNo, groupPerPage === 2 ? 2 : 3, includeToc));
       body.push(new Paragraph({ spacing: { after: 180 }, children: [] }));
       imageNo++;
     }

@@ -6,15 +6,21 @@ import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import {
-  RotateCw, RotateCcw, Trash2, Replace, Pencil,
+  RotateCw, RotateCcw, Trash2, Replace, Pencil, Crop,
   GripVertical, ImageIcon
 } from 'lucide-react';
 import { motion } from 'framer-motion';
 import dynamic from 'next/dynamic';
+import type { CropRect } from '@/lib/image-utils';
 
 const AnnotationModal = dynamic(() => import('./annotation-modal').then(m => m.AnnotationModal), {
   ssr: false,
   loading: () => <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50"><div className="text-white">Loading annotation tools...</div></div>,
+});
+
+const CropModal = dynamic(() => import('./crop-modal').then(m => m.CropModal), {
+  ssr: false,
+  loading: () => <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50"><div className="text-white">Loading crop tool...</div></div>,
 });
 
 interface PhotoGridProps {
@@ -25,13 +31,16 @@ interface PhotoGridProps {
   onReplace: (id: number, file: File) => void;
   onUpdateDescription: (id: number, desc: string) => void;
   onSaveAnnotation: (id: number, blob: Blob) => void;
+  onCrop: (id: number, rect: CropRect) => Promise<void>;
+  onRestoreOriginal: (id: number) => Promise<void>;
 }
 
 export function PhotoGrid({
-  photos, onReorder, onDelete, onRotate, onReplace, onUpdateDescription, onSaveAnnotation
+  photos, onReorder, onDelete, onRotate, onReplace, onUpdateDescription, onSaveAnnotation, onCrop, onRestoreOriginal
 }: PhotoGridProps) {
   const [dragIdx, setDragIdx] = useState<number | null>(null);
   const [annotatingPhoto, setAnnotatingPhoto] = useState<PhotoRecord | null>(null);
+  const [croppingPhoto, setCroppingPhoto] = useState<PhotoRecord | null>(null);
   const replaceInputRef = useRef<HTMLInputElement>(null);
   const [replaceId, setReplaceId] = useState<number | null>(null);
   const [thumbUrls, setThumbUrls] = useState<Record<number, string>>({});
@@ -150,6 +159,9 @@ export function PhotoGrid({
                     <Button variant="ghost" size="icon-sm" onClick={() => onRotate(id, 90)} title="Rotate CW">
                       <RotateCw className="w-3.5 h-3.5" />
                     </Button>
+                    <Button variant="ghost" size="icon-sm" onClick={() => setCroppingPhoto(photo)} title="Crop">
+                      <Crop className="w-3.5 h-3.5" />
+                    </Button>
                     <Button variant="ghost" size="icon-sm" onClick={() => setAnnotatingPhoto(photo)} title="Annotate">
                       <Pencil className="w-3.5 h-3.5" />
                     </Button>
@@ -173,6 +185,21 @@ export function PhotoGrid({
           );
         })}
       </div>
+
+      {croppingPhoto && (
+        <CropModal
+          photo={croppingPhoto}
+          onApply={async (rect: CropRect) => {
+            if (croppingPhoto?.id != null) await onCrop(croppingPhoto.id, rect);
+            setCroppingPhoto(null);
+          }}
+          onRestore={croppingPhoto.originalBlob ? async () => {
+            if (croppingPhoto?.id != null) await onRestoreOriginal(croppingPhoto.id);
+            setCroppingPhoto(null);
+          } : undefined}
+          onClose={() => setCroppingPhoto(null)}
+        />
+      )}
 
       {annotatingPhoto && (
         <AnnotationModal
