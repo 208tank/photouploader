@@ -129,7 +129,7 @@ export function SessionManager() {
               size="sm"
               className="text-primary-foreground hover:bg-white/15"
             >
-              <Link href="/help/">
+              <Link href="/help/" aria-label="Help" title="Help">
                 <HelpCircle className="w-4 h-4" />
                 <span className="hidden sm:inline">Help</span>
               </Link>
