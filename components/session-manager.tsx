@@ -7,8 +7,9 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Card } from '@/components/ui/card';
 import {
-  Camera, Plus, Trash2, FolderOpen, Clock, FileText, ChevronRight, Wifi, WifiOff, LayoutTemplate, Settings
+  Camera, Plus, Trash2, FolderOpen, Clock, FileText, ChevronRight, Wifi, WifiOff, LayoutTemplate, Settings, HelpCircle
 } from 'lucide-react';
+import Link from 'next/link';
 import { motion, AnimatePresence } from 'framer-motion';
 import { toast } from 'sonner';
 import { TemplateManager } from '@/components/template-manager';
@@ -121,6 +122,17 @@ export function SessionManager() {
             >
               <Settings className="w-4 h-4" />
               <span className="hidden sm:inline">Settings</span>
+            </Button>
+            <Button
+              asChild
+              variant="ghost"
+              size="sm"
+              className="text-primary-foreground hover:bg-white/15"
+            >
+              <Link href="/help/">
+                <HelpCircle className="w-4 h-4" />
+                <span className="hidden sm:inline">Help</span>
+              </Link>
             </Button>
             {isOnline ? (
               <span className="flex items-center gap-1 text-xs opacity-75"><Wifi className="w-3.5 h-3.5" /> Online</span>
