@@ -4,7 +4,7 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import { db, type PhotoRecord, type SessionRecord, type TemplateRecord } from '@/lib/db';
 import { parseFilename, getImageDimensions } from '@/lib/filename-parser';
-import { rotateImage, compressForReport, formatMB, DEFAULT_COMPRESSION, type CompressionLevel } from '@/lib/image-utils';
+import { rotateImage, compressForReport, cropImage, formatMB, DEFAULT_COMPRESSION, type CompressionLevel, type CropRect } from '@/lib/image-utils';
 import { exportToDocx, type ReportBranding, type ReportFields } from '@/lib/export-docx';
 import { fillDocxAndSave } from '@/lib/fill-docx';
 import { getSavedDir } from '@/lib/save-file';
@@ -15,6 +15,7 @@ import { Card } from '@/components/ui/card';
 import { PhotoGrid } from '@/components/photo-grid';
 import { PreviewPanel } from '@/components/preview-panel';
 import { CompressionModal } from '@/components/compression-modal';
+import { LAYOUT_OPTIONS, type LayoutMode } from '@/lib/layout';
 import { toast } from 'sonner';
 import {
   ArrowLeft, Upload, Download, Eye, LayoutGrid,
@@ -35,7 +36,7 @@ export function SessionEditor({ sessionId }: SessionEditorProps) {
   const [importing, setImporting] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [showPreview, setShowPreview] = useState(false);
-  const [layoutMode, setLayoutMode] = useState<'three' | 'two' | 'optimize'>('three');
+  const [layoutMode, setLayoutMode] = useState<LayoutMode>('three');
   const [includeToc, setIncludeToc] = useState(false);
   const [compression, setCompression] = useState<CompressionLevel>(DEFAULT_COMPRESSION);
   const [showCompression, setShowCompression] = useState(false);
@@ -187,8 +188,12 @@ export function SessionEditor({ sessionId }: SessionEditorProps) {
     try {
       const rotated = await rotateImage(photo.blob, degrees);
       const dims = await getImageDimensions(rotated);
+      // Keep "Restore original" working: turn the saved uncropped photo the same way.
+      const original = photo.originalBlob ? await rotateImage(photo.originalBlob, degrees) : null;
       await updatePhoto(id, {
         blob: rotated,
+        originalBlob: original,
+        originalAnnotatedBlob: null,
         rotation: ((photo?.rotation ?? 0) + degrees) % 360,
         width: dims?.width ?? photo.width,
         height: dims?.height ?? photo.height,
@@ -205,6 +210,8 @@ export function SessionEditor({ sessionId }: SessionEditorProps) {
       await updatePhoto(id, {
         blob: file,
         annotatedBlob: null,
+        originalBlob: null,
+        originalAnnotatedBlob: null,
         rotation: 0,
         width: dims?.width ?? 800,
         height: dims?.height ?? 600,
@@ -213,6 +220,49 @@ export function SessionEditor({ sessionId }: SessionEditorProps) {
       toast.success('Photo replaced');
     } catch {
       toast.error('Failed to replace');
+    }
+  };
+
+  // Crop the photo and its marked-up copy (same size) by the same amount. The first crop keeps the
+  // uncropped versions so "Restore original" can undo every crop.
+  const cropPhoto = async (id: number, rect: CropRect) => {
+    const photo = photos.find((p: PhotoRecord) => p?.id === id);
+    if (!photo?.blob) return;
+    try {
+      const base = await cropImage(photo.blob, rect);
+      const marked = photo.annotatedBlob ? await cropImage(photo.annotatedBlob, rect) : null;
+      const shown = marked ?? base;
+      await updatePhoto(id, {
+        blob: base.blob,
+        annotatedBlob: marked?.blob ?? null,
+        width: shown.width,
+        height: shown.height,
+        originalBlob: photo.originalBlob ?? photo.blob,
+        originalAnnotatedBlob: photo.originalBlob ? (photo.originalAnnotatedBlob ?? null) : (photo.annotatedBlob ?? null),
+      });
+      toast.success('Photo cropped');
+    } catch {
+      toast.error('Failed to crop the photo');
+    }
+  };
+
+  const restoreOriginal = async (id: number) => {
+    const photo = photos.find((p: PhotoRecord) => p?.id === id);
+    if (!photo?.originalBlob) return;
+    try {
+      const shown = photo.originalAnnotatedBlob ?? photo.originalBlob;
+      const dims = await getImageDimensions(shown);
+      await updatePhoto(id, {
+        blob: photo.originalBlob,
+        annotatedBlob: photo.originalAnnotatedBlob ?? null,
+        width: dims?.width ?? photo.width,
+        height: dims?.height ?? photo.height,
+        originalBlob: null,
+        originalAnnotatedBlob: null,
+      });
+      toast.success('Original photo restored');
+    } catch {
+      toast.error('Failed to restore the photo');
     }
   };
 
@@ -307,7 +357,7 @@ export function SessionEditor({ sessionId }: SessionEditorProps) {
     } catch { /* ignore */ }
   };
 
-  const changeLayout = async (mode: 'three' | 'two' | 'optimize') => {
+  const changeLayout = async (mode: LayoutMode) => {
     setLayoutMode(mode);
     try {
       await db.sessions.update(sessionId, { layoutMode: mode, updatedAt: Date.now() });
@@ -431,14 +481,15 @@ export function SessionEditor({ sessionId }: SessionEditorProps) {
           <div className="flex items-center gap-2">
             <LayoutGrid className="w-4 h-4 text-muted-foreground" />
             <span className="text-sm text-muted-foreground">Layout:</span>
-            {(['three', 'two', 'optimize'] as const).map((mode) => (
+            {LAYOUT_OPTIONS.map((opt) => (
               <Button
-                key={mode}
-                variant={layoutMode === mode ? 'default' : 'outline'}
+                key={opt.id}
+                variant={layoutMode === opt.id ? 'default' : 'outline'}
                 size="xs"
-                onClick={() => changeLayout(mode)}
+                onClick={() => changeLayout(opt.id)}
+                title={opt.title}
               >
-                {mode === 'three' ? '3/page' : mode === 'two' ? '2/page' : 'Optimize'}
+                {opt.label}
               </Button>
             ))}
           </div>
@@ -568,6 +619,8 @@ export function SessionEditor({ sessionId }: SessionEditorProps) {
               onReplace={replacePhoto}
               onUpdateDescription={(id: number, desc: string) => updatePhoto(id, { description: desc })}
               onSaveAnnotation={saveAnnotation}
+              onCrop={cropPhoto}
+              onRestoreOriginal={restoreOriginal}
             />
           </div>
         )}

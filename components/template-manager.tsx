@@ -15,6 +15,7 @@ import {
 import { toast } from 'sonner';
 import { ACUREN_BASE_DOCX_URL } from '@/lib/templates';
 import { getSavedDir, saveReportBlob } from '@/lib/save-file';
+import { LAYOUT_OPTIONS, type LayoutMode } from '@/lib/layout';
 
 interface TemplateManagerProps {
   onClose: () => void;
@@ -35,7 +36,7 @@ export function TemplateManager({ onClose, onChanged }: TemplateManagerProps) {
   const [name, setName] = useState('');
   const [tagline, setTagline] = useState(DEFAULT_TAGLINE);
   const [accent, setAccent] = useState('#' + DEFAULT_ACCENT);
-  const [layout, setLayout] = useState<'three' | 'two' | 'optimize'>('three');
+  const [layout, setLayout] = useState<LayoutMode>('three');
   const [logo, setLogo] = useState<LogoPreview>(null);
   const [baseDocxFile, setBaseDocxFile] = useState<File | null>(null);
   const [downloading, setDownloading] = useState(false);
@@ -208,7 +209,7 @@ export function TemplateManager({ onClose, onChanged }: TemplateManagerProps) {
                     )}
                   </div>
                   <p className="text-xs text-muted-foreground truncate">
-                    {t.footerTagline || 'No tagline'} · {t.defaultLayout === 'three' ? '3/page' : t.defaultLayout === 'two' ? '2/page' : 'Optimize'}
+                    {t.footerTagline || 'No tagline'} · {LAYOUT_OPTIONS.find((o) => o.id === t.defaultLayout)?.label ?? '3/page'}
                   </p>
                 </div>
                 <div className="flex items-center gap-1 shrink-0">
@@ -291,9 +292,9 @@ export function TemplateManager({ onClose, onChanged }: TemplateManagerProps) {
               <div>
                 <label className="text-xs font-medium">Default Layout</label>
                 <div className="flex items-center gap-2 mt-1">
-                  {(['three', 'two', 'optimize'] as const).map((m) => (
-                    <Button key={m} variant={layout === m ? 'default' : 'outline'} size="xs" onClick={() => setLayout(m)}>
-                      {m === 'three' ? '3/page' : m === 'two' ? '2/page' : 'Optimize'}
+                  {LAYOUT_OPTIONS.map((o) => (
+                    <Button key={o.id} variant={layout === o.id ? 'default' : 'outline'} size="xs" onClick={() => setLayout(o.id)} title={o.title}>
+                      {o.label}
                     </Button>
                   ))}
                 </div>

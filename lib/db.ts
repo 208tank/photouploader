@@ -1,4 +1,5 @@
 import Dexie, { type EntityTable } from 'dexie';
+import type { LayoutMode } from './layout';
 
 export interface PhotoRecord {
   id?: number;
@@ -8,6 +9,9 @@ export interface PhotoRecord {
   description: string;
   blob: Blob;
   annotatedBlob: Blob | null;
+  // Set on the first crop so the photo can be restored: the uncropped photo and its marked-up copy.
+  originalBlob?: Blob | null;
+  originalAnnotatedBlob?: Blob | null;
   rotation: number;
   width: number;
   height: number;
@@ -17,7 +21,7 @@ export interface PhotoRecord {
 export interface SessionRecord {
   id?: number;
   name: string;
-  layoutMode: 'three' | 'two' | 'optimize';
+  layoutMode: LayoutMode;
   // Report header/footer content (filled into the selected template).
   clientName?: string;
   inspectionTitle?: string;
@@ -40,7 +44,7 @@ export interface TemplateRecord {
   logoType: 'png' | 'jpg';
   footerTagline: string;
   accentColor: string; // hex without '#'
-  defaultLayout: 'three' | 'two' | 'optimize';
+  defaultLayout: LayoutMode;
   isDefault: boolean;
   builtIn: boolean;
   // When set, this .docx is filled directly on export so the report matches the

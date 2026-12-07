@@ -129,3 +129,29 @@ export async function estimateCompressedSizes(
   }
   return { sizes: sizes as Record<CompressionLevel, number>, exact };
 }
+
+/** A crop, as fractions (0-1) of the image's width and height. */
+export interface CropRect { x: number; y: number; w: number; h: number }
+
+/**
+ * Crop an image. Camera rotation (EXIF) is applied first, matching what's shown on screen.
+ * PNG stays PNG (keeps transparency); everything else is saved as JPEG at 92 %.
+ */
+export async function cropImage(blob: Blob, rect: CropRect): Promise<{ blob: Blob; width: number; height: number }> {
+  const bmp = await createImageBitmap(blob, { imageOrientation: 'from-image' });
+  const clamp = (v: number) => Math.min(1, Math.max(0, v));
+  const x0 = Math.round(clamp(rect.x) * bmp.width), y0 = Math.round(clamp(rect.y) * bmp.height);
+  const x1 = Math.round(clamp(rect.x + rect.w) * bmp.width), y1 = Math.round(clamp(rect.y + rect.h) * bmp.height);
+  const w = Math.max(1, x1 - x0), h = Math.max(1, y1 - y0);
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  const g = c.getContext('2d');
+  if (!g) { bmp.close(); throw new Error('Canvas not available'); }
+  const png = /png/i.test(blob.type || '');
+  if (!png) { g.fillStyle = '#fff'; g.fillRect(0, 0, w, h); }
+  g.imageSmoothingQuality = 'high';
+  g.drawImage(bmp, x0, y0, w, h, 0, 0, w, h);
+  bmp.close();
+  const out = await new Promise<Blob | null>((r) => c.toBlob(r, png ? 'image/png' : 'image/jpeg', 0.92));
+  if (!out) throw new Error('Could not save the cropped photo');
+  return { blob: out, width: w, height: h };
+}
