@@ -108,6 +108,7 @@ export function CompressionModal({ photos, value, baseBytes, exporting, onChange
             </div>
             <p className="text-xs text-muted-foreground text-right">
               Photos as stored: <span className="font-mono">{formatMB(originalBytes)}</span>
+              {baseBytes > 0 && <><br />Includes template: <span className="font-mono">{formatMB(baseBytes)}</span></>}
               {done && !exact && <><br />Estimated from a sample of photos</>}
             </p>
           </div>
